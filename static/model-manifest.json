@@ -1,0 +1,15 @@
+{
+  "models": [
+    {
+      "id": "decision-llm",
+      "name": "TestPilot Decision LLM (quantised)",
+      "version": "2026-12-19",
+      "sizeBytes": 1503238553,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "url": "https://models.example.com/decision-llm-2026-12-19.bin",
+      "runtime": "llama.cpp",
+      "minFreeStorageBytes": 2147483648,
+      "license": "Placeholder - set the real model license and link before launch"
+    }
+  ]
+}
