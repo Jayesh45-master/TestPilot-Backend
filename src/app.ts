@@ -70,3 +70,5 @@ if (env.NODE_ENV !== "production") {
 }
 
 app.use(errorMiddleware);
+
+export default app;
