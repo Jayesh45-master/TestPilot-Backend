@@ -31,7 +31,13 @@ interface LayoutOptions {
 
 function renderLogo(): string {
   if (LOGO_URL) {
-    return `<img src="${LOGO_URL}" alt="TestPilot" height="28" style="display:block;border:0;" />`;
+    return `<table role="presentation" cellpadding="0" cellspacing="0" style="display:inline-table;">
+      <tr>
+        <td style="border-radius:12px;overflow:hidden;line-height:0;">
+          <img src="${LOGO_URL}" alt="TestPilot" height="48" style="display:block;border:0;border-radius:12px;" />
+        </td>
+      </tr>
+    </table>`;
   }
   // Text wordmark fallback, styled like the Archivo Black logotype, with a small
   // quartered crash-test target rendered in table cells (logo file not supplied yet).
