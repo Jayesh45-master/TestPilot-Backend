@@ -8,6 +8,11 @@ export interface GitHubProfile {
   name: string;
 }
 
+// PUBLIC_API_URL must be set to this backend's real public URL in every deployed
+// environment (e.g. https://test-pilot-backend.vercel.app) — it defaults to
+// http://localhost:4000, and if that leaks into a production redirect_uri, GitHub
+// sign-in silently redirects to localhost and fails. It must also exactly match
+// the "Authorization callback URL" configured on the GitHub OAuth App.
 export function githubAuthorizeUrl(state: string): string {
   const params = new URLSearchParams({
     client_id: env.GITHUB_CLIENT_ID,
