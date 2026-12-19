@@ -18,6 +18,19 @@ app.use(express.json({ limit: "16kb" }));
 app.use(requestIdMiddleware);
 app.use(globalLimiter);
 
+const BOOTED_AT = new Date().toISOString();
+
+app.get("/", (_req, res) => {
+  res.json({
+    status: "ok",
+    message: "TestPilot backend is running",
+    commit: process.env.VERCEL_GIT_COMMIT_SHA ?? "local",
+    commitMessage: process.env.VERCEL_GIT_COMMIT_MESSAGE ?? null,
+    bootedAt: BOOTED_AT,
+    time: new Date().toISOString(),
+  });
+});
+
 app.get("/v1/health", (_req, res) => {
   res.json({ status: "ok", time: new Date().toISOString() });
 });
