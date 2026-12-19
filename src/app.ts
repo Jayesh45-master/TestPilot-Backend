@@ -10,7 +10,9 @@ import publicRoutes from "./routes/public.routes";
 
 export const app = express();
 
-app.set("trust proxy", env.NODE_ENV === "production" ? 1 : false);
+// Vercel (and most hosts) always sit in front as a proxy; trust its X-Forwarded-* headers
+// there so rate limiting and req.ip see the real client, not the proxy's address.
+app.set("trust proxy", env.NODE_ENV === "production" || process.env.VERCEL ? 1 : false);
 app.use(helmet());
 app.use(express.json({ limit: "16kb" }));
 app.use(requestIdMiddleware);
