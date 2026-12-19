@@ -20,6 +20,23 @@ app.get("/v1/health", (_req, res) => {
   res.json({ status: "ok", time: new Date().toISOString() });
 });
 
+app.get("/health", (_req, res) => {
+  res.json({ ok: true, time: new Date().toISOString() });
+});
+
+app.get("/internal/cron/cleanup", async (req, res, next) => {
+  if (req.headers.authorization !== `Bearer ${env.CRON_SECRET}`) {
+    return res.status(401).json({ error: "unauthorized" });
+  }
+  try {
+    const { runHousekeeping } = await import("./jobs/housekeeping");
+    const result = await runHousekeeping();
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    next(err);
+  }
+});
+
 app.use("/v1/auth", authRoutes);
 app.use("/v1/me", meRoutes);
 app.use("/v1", publicRoutes);

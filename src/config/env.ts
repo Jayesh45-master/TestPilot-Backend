@@ -5,6 +5,8 @@ const envSchema = z.object({
   NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
   PORT: z.coerce.number().default(4000),
   DATABASE_URL: z.string().min(1),
+  DIRECT_URL: z.string().optional().default(""),
+  CRON_SECRET: z.string().optional().default(""),
   JWT_ACCESS_SECRET: z.string().min(16),
   CODE_PEPPER: z.string().min(16),
   ACCESS_TOKEN_TTL_SEC: z.coerce.number().default(900),

@@ -34,7 +34,9 @@ cp .env.example .env
 
 | Variable | Required | Notes |
 |---|---|---|
-| `DATABASE_URL` | Yes | Postgres connection string. On Supabase, use the **Session pooler** URL (port `5432`) — the Transaction pooler (port `6543`) does not support Prisma migrations. |
+| `DATABASE_URL` | Yes | Postgres connection string used by the running app. On Supabase, use the **Session pooler** URL (port `5432`) — the Transaction pooler (port `6543`) does not support Prisma migrations. |
+| `DIRECT_URL` | Yes | Same as `DATABASE_URL` for Supabase; on Neon this is the separate "direct" (non-pooled) string. Used only when running `prisma migrate`, never at request time. |
+| `CRON_SECRET` | Yes (on Vercel) | Random secret. Vercel's Cron job sends `Authorization: Bearer <CRON_SECRET>` when it calls `/internal/cron/cleanup`. Generate with `node -e "console.log(require('crypto').randomBytes(24).toString('hex'))"`. |
 | `JWT_ACCESS_SECRET` | Yes | ≥32 random bytes. Generate with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. |
 | `CODE_PEPPER` | Yes | Same as above — a separate secret used to HMAC email verification codes. |
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` | Yes | Your SMTP relay's credentials. For Gmail: enable 2-Step Verification, then create an [App Password](https://myaccount.google.com/apppasswords) — the normal account password will not work. |
@@ -180,8 +182,22 @@ In development, every send logs an [Ethereal](https://ethereal.email) preview UR
 
 ---
 
-## 6. Notes
+## 6. Deploying to Vercel
+
+The app is built to run as a Vercel serverless function.
+
+1. Push this repo to GitHub.
+2. Create a Postgres database (Neon or Supabase) and copy its pooled (`DATABASE_URL`) and direct (`DIRECT_URL`) connection strings.
+3. Run migrations from your own machine first: `DATABASE_URL=... DIRECT_URL=... npx prisma migrate deploy`.
+4. On [vercel.com](https://vercel.com), import the repo. Build command `npm run build` (runs `prisma generate` then `tsc`).
+5. Add every variable from `.env.example` in Project Settings → Environment Variables (Production and Preview).
+6. Deploy, then check `https://<project>.vercel.app/health`.
+7. `vercel.json` registers a daily Cron job that calls `/internal/cron/cleanup` to delete expired codes, tokens and old login attempts — it requires the `CRON_SECRET` header Vercel sends automatically.
+8. Point the Flutter app's `API_BASE_URL`, plus the Google/GitHub OAuth redirect settings, at the Vercel URL.
+
+## 7. Notes
 
 - CORS is intentionally left disabled — the mobile app doesn't need it.
-- Rate limiting is applied per-route (see `src/middleware/rateLimit.middleware.ts`).
+- Rate limiting is applied per-route (see `src/middleware/rateLimit.middleware.ts`). It's in-memory, which is fine on a single long-running instance; on Vercel each function instance has its own counters, so it's a soft limit there, not a hard one. The account-lockout behavior (`login_attempts`-based) is the real backstop against brute-forcing.
 - Docker is **not** used for this project; run Node and Postgres directly.
+- Argon2 hashing uses `@node-rs/argon2` (prebuilt native binaries) instead of the `argon2` package, since Vercel's serverless runtime can fail to load argon2's compiled-on-install binary.

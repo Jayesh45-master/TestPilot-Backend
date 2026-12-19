@@ -52,9 +52,10 @@ async function issueAndSendCode(userId: string, email: string) {
   await sendVerifyEmailCode(email, code);
 }
 
-function notifyNewLogin(email: string, deviceName: string | undefined, ip: string | undefined) {
-  // Fire-and-forget: never let a slow geoip lookup or SMTP hiccup block the login response.
-  void (async () => {
+async function notifyNewLogin(email: string, deviceName: string | undefined, ip: string | undefined) {
+  // Awaited (not fire-and-forget): on Vercel the function can freeze right after
+  // the response is sent, so background work after return may never run.
+  try {
     const location = await lookupLocation(ip ?? "");
     await sendNewLoginAlert(email, {
       deviceName: deviceName ?? "Unknown device",
@@ -62,7 +63,9 @@ function notifyNewLogin(email: string, deviceName: string | undefined, ip: strin
       ip: ip ?? "Unknown",
       when: new Date(),
     });
-  })().catch(() => {});
+  } catch {
+    // never fail the login because the alert email failed
+  }
 }
 
 export async function signup(input: { name: string; email: string; password: string }) {
@@ -126,7 +129,7 @@ export async function verifyEmail(input: { email: string; code: string; deviceNa
   const updatedUser = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
 
   await sendWelcomeEmail(updatedUser.email, updatedUser.name);
-  notifyNewLogin(updatedUser.email, input.deviceName, input.ip);
+  await notifyNewLogin(updatedUser.email, input.deviceName, input.ip);
 
   return { ...tokens, user: toPublicUser(updatedUser) };
 }
@@ -159,7 +162,7 @@ export async function login(input: { email: string; password: string; keepLogged
   }
 
   const tokens = await createSessionWithTokens(user.id, input.deviceName, input.keepLoggedIn);
-  notifyNewLogin(user.email, input.deviceName, input.ip);
+  await notifyNewLogin(user.email, input.deviceName, input.ip);
   return { ...tokens, user: toPublicUser(user) };
 }
 
@@ -279,7 +282,7 @@ export async function signInWithGoogle(input: { idToken: string; deviceName?: st
   if (isNewUser) {
     await sendWelcomeEmail(user.email, user.name);
   }
-  notifyNewLogin(user.email, input.deviceName, input.ip);
+  await notifyNewLogin(user.email, input.deviceName, input.ip);
 
   return { ...tokens, user: { ...toPublicUser(user), identities } };
 }
@@ -359,7 +362,7 @@ export async function githubExchange(input: { code: string; state: string; devic
   if (isNewUser) {
     await sendWelcomeEmail(user.email, user.name);
   }
-  notifyNewLogin(user.email, input.deviceName, input.ip);
+  await notifyNewLogin(user.email, input.deviceName, input.ip);
 
   return { ...tokens, user: { ...toPublicUser(user), identities } };
 }
