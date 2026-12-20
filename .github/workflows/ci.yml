@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://test:test@localhost:5432/test
+      DIRECT_URL: postgresql://test:test@localhost:5432/test
+      JWT_ACCESS_SECRET: test-jwt-secret-long-enough-for-ci
+      CODE_PEPPER: test-code-pepper-long-enough-for-ci
+      SMTP_HOST: localhost
+      SMTP_PORT: 587
+      SMTP_USER: test
+      SMTP_PASS: test
+      MAIL_FROM: "TestPilot <test@example.com>"
+      CRON_SECRET: test-cron-secret
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm test

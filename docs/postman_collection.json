@@ -1,0 +1,125 @@
+{
+  "info": {
+    "_postman_id": "ab7bc8f8-97c3-4f4f-91bb-44ad383eac02",
+    "name": "TestPilot Backend API",
+    "description": "Manual API requests. Auth requests can modify accounts and send real email; use a test account and mailbox.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "https://test-pilot-backend.vercel.app/v1" },
+    { "key": "email", "value": "replace-with-test-mailbox@example.com" },
+    { "key": "password", "value": "replace-with-test-password" },
+    { "key": "verificationCode", "value": "000000" },
+    { "key": "accessToken", "value": "" },
+    { "key": "refreshToken", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "Public",
+      "item": [
+        {
+          "name": "Health",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/health"
+          }
+        },
+        {
+          "name": "Model manifest",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/model/manifest"
+          }
+        },
+        {
+          "name": "GitHub OAuth start",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/auth/github/start?state=postman-test",
+            "description": "Expected: HTTP 302 to GitHub. Requires GitHub OAuth credentials and the matching registered callback URL."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Authentication (use test account only)",
+      "item": [
+        {
+          "name": "Sign up (sends verification email)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Test User\",\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\",\n  \"acceptedTerms\": true\n}"
+            },
+            "url": "{{baseUrl}}/auth/signup",
+            "description": "May create an account and send real email. Per-email daily email limits return 503 EMAIL_TEMPORARILY_UNAVAILABLE; request limits return JSON 429 RATE_LIMITED."
+          }
+        },
+        {
+          "name": "Verify email",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\",\n  \"code\": \"{{verificationCode}}\",\n  \"deviceName\": \"Postman\"\n}"
+            },
+            "url": "{{baseUrl}}/auth/verify-email",
+            "description": "Use the code delivered to the test mailbox. On success, copy accessToken and refreshToken from the response."
+          }
+        },
+        {
+          "name": "Login",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\",\n  \"keepLoggedIn\": false,\n  \"deviceName\": \"Postman\"\n}"
+            },
+            "url": "{{baseUrl}}/auth/login",
+            "description": "Invalid login attempts are rate limited per IP and per email."
+          }
+        },
+        {
+          "name": "Resend verification code (sends email)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\"\n}"
+            },
+            "url": "{{baseUrl}}/auth/resend-code"
+          }
+        },
+        {
+          "name": "Request password reset (sends email)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\"\n}"
+            },
+            "url": "{{baseUrl}}/auth/forgot-password",
+            "description": "Use only a test mailbox. Email service cap errors return 503 EMAIL_TEMPORARILY_UNAVAILABLE."
+          }
+        },
+        {
+          "name": "Get current account",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/me"
+          }
+        }
+      ]
+    }
+  ]
+}

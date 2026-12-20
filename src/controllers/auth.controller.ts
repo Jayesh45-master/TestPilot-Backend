@@ -15,7 +15,7 @@ export async function signupHandler(req: Request, res: Response, next: NextFunct
 
 export async function verifyEmailHandler(req: Request, res: Response, next: NextFunction) {
   try {
-    const result = await authService.verifyEmail({ ...req.body, ip: req.ip });
+    const result = await authService.verifyEmail(req.body);
     res.status(200).json(result);
   } catch (err) {
     next(err);
@@ -87,7 +87,7 @@ export async function logoutAllHandler(req: AuthedRequest, res: Response, next: 
 
 export async function googleSignInHandler(req: Request, res: Response, next: NextFunction) {
   try {
-    const result = await authService.signInWithGoogle({ ...req.body, ip: req.ip });
+    const result = await authService.signInWithGoogle(req.body);
     res.status(200).json(result);
   } catch (err) {
     next(err);
@@ -118,13 +118,14 @@ export async function githubCallbackHandler(req: Request, res: Response, next: N
     }
     res.redirect(302, redirectUrl);
   } catch (err) {
-    next(err);
+    logger.warn({ err }, "GitHub OAuth callback failed");
+    res.redirect(302, `${env.APP_SCHEME}://auth/github?error=failed`);
   }
 }
 
 export async function githubExchangeHandler(req: Request, res: Response, next: NextFunction) {
   try {
-    const result = await authService.githubExchange({ ...req.body, ip: req.ip });
+    const result = await authService.githubExchange(req.body);
     res.status(200).json(result);
   } catch (err) {
     next(err);

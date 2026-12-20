@@ -40,7 +40,7 @@ app.get("/health", (_req, res) => {
 });
 
 app.get("/internal/cron/cleanup", async (req, res, next) => {
-  if (req.headers.authorization !== `Bearer ${env.CRON_SECRET}`) {
+  if (!env.CRON_SECRET || req.headers.authorization !== `Bearer ${env.CRON_SECRET}`) {
     return res.status(401).json({ error: "unauthorized" });
   }
   try {

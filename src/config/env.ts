@@ -17,12 +17,14 @@ const envSchema = z.object({
   SMTP_USER: z.string().min(1),
   SMTP_PASS: z.string().min(1),
   MAIL_FROM: z.string().min(1),
-  PUBLIC_API_URL: z.string().min(1).default("http://localhost:4000"),
+  PUBLIC_API_URL: z.string().url().transform((value) => value.replace(/\/+$/, "")).default("http://localhost:4000"),
   APP_SCHEME: z.string().min(1).default("testpilot"),
   GOOGLE_WEB_CLIENT_ID: z.string().optional().default(""),
   GITHUB_CLIENT_ID: z.string().optional().default(""),
   GITHUB_CLIENT_SECRET: z.string().optional().default(""),
-  EMAIL_DAILY_CAP: z.coerce.number().default(280),
+  OAUTH_STATE_SECRET: z.string().min(32).optional(),
+  EMAIL_DAILY_CAP: z.coerce.number().int().positive().default(250),
+  SIGNUP_LIMIT_PER_HOUR: z.coerce.number().int().positive().default(5),
 });
 
 export const env = envSchema.parse(process.env);

@@ -8,9 +8,9 @@ export const transport = nodemailer.createTransport({
   secure: env.SMTP_PORT === 465,
   requireTLS: env.SMTP_PORT !== 465,
   auth: { user: env.SMTP_USER, pass: env.SMTP_PASS },
-  pool: true,
-  maxConnections: 3,
-  maxMessages: 100,
+  connectionTimeout: 8_000,
+  greetingTimeout: 8_000,
+  socketTimeout: 15_000,
 });
 
 export async function verifyTransport(): Promise<void> {

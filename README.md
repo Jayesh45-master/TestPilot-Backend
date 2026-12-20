@@ -39,13 +39,16 @@ cp .env.example .env
 | `CRON_SECRET` | Yes (on Vercel) | Random secret. Vercel's Cron job sends `Authorization: Bearer <CRON_SECRET>` when it calls `/internal/cron/cleanup`. Generate with `node -e "console.log(require('crypto').randomBytes(24).toString('hex'))"`. |
 | `JWT_ACCESS_SECRET` | Yes | ≥32 random bytes. Generate with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. |
 | `CODE_PEPPER` | Yes | Same as above — a separate secret used to HMAC email verification codes. |
+| `OAUTH_STATE_SECRET` | Recommended | A separate 32+ byte secret for signing GitHub OAuth state. If omitted during rollout, the app uses a domain-separated key derived from `CODE_PEPPER`. |
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` | Yes | Your SMTP relay's credentials. For Gmail: enable 2-Step Verification, then create an [App Password](https://myaccount.google.com/apppasswords) — the normal account password will not work. |
 | `MAIL_FROM` | Yes | The `From` header, e.g. `"TestPilot <no-reply@yourdomain.com>"`. |
-| `PUBLIC_API_URL` | Yes | The base URL this server is reachable at (used to build reset-password links and the GitHub OAuth callback URL). Defaults to `http://localhost:4000` for local dev. |
+| `PUBLIC_API_URL` | Yes | The base URL this server is reachable at (used to build reset-password links and the GitHub OAuth callback URL). Defaults to `http://localhost:4000` for local dev; production should be exactly `https://test-pilot-backend.vercel.app`. Trailing slashes are removed. |
 | `APP_SCHEME` | No | Deep link scheme the mobile app registers (default `testpilot`), used for the password-reset and GitHub sign-in redirects. |
-| `GOOGLE_WEB_CLIENT_ID` | No | Leave blank to disable `POST /auth/google` — it will return a clean `500` instead of crashing. |
-| `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | No | Leave blank to disable the GitHub sign-in routes. |
+| `GOOGLE_WEB_CLIENT_ID` | No | Required for `POST /auth/google`; without it, the endpoint returns a configuration error. |
+| `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | No | Leave blank to disable GitHub sign-in; its start route returns `503 GITHUB_OAUTH_UNAVAILABLE`. Configure the OAuth app callback as `https://test-pilot-backend.vercel.app/v1/auth/github/callback`. |
 | `ACCESS_TOKEN_TTL_SEC` / `REFRESH_TTL_DAYS_KEEP` / `REFRESH_TTL_HOURS_SESSION` | No | Token lifetimes; sensible defaults are already set. |
+| `EMAIL_DAILY_CAP` | No | Maximum email attempts per rolling 24-hour window (default `250`). |
+| `SIGNUP_LIMIT_PER_HOUR` | No | Per-IP signup limit (default `5`); set to `30` temporarily for a demo if appropriate. |
 
 ### 2.3 Set up the database
 
@@ -93,9 +96,10 @@ src/
 ├── mail/                    # transport.ts (Nodemailer) · outbox.worker.ts (senders)
 ├── middleware/              # auth, validation, rate limiting, error handling
 ├── schemas/                 # Zod request schemas (auth, me, settings)
-├── utils/                   # crypto, errors, logger, geoip, prisma client
+├── utils/                   # crypto, errors, logger, prisma client
 └── jobs/housekeeping.ts     # (stub) periodic cleanup of expired rows
 
+src/static/model-manifest.json # source copy of the public model metadata
 prisma/
 ├── schema.prisma           # the full data model
 └── migrations/             # generated SQL migrations
@@ -104,6 +108,10 @@ static/
 ├── model-manifest.json      # served at GET /v1/model/manifest
 ├── app-latest.json          # served at GET /v1/app/latest
 └── legal/terms.html, privacy.html
+
+test/
+├── unit/                    # service, provider and middleware tests
+└── integration/             # HTTP endpoint tests
 ```
 
 ---
@@ -129,7 +137,7 @@ Protected routes require `Authorization: Bearer <accessToken>`.
 | `POST /reset-password` | – | Sets a new password from a reset token, revokes all sessions |
 | `POST /google` | – | Sign in with a Google ID token (requires `GOOGLE_WEB_CLIENT_ID`) |
 | `GET /github/start` | – | Redirects to GitHub's OAuth authorize page |
-| `GET /github/callback` | – | GitHub's redirect target; redirects back to the app via a deep link |
+| `GET /github/callback` | – | GitHub's redirect target; redirects to the app with a handoff code or `testpilot://auth/github?error=failed` |
 | `POST /github/exchange` | – | Exchanges the one-time deep-link code for TestPilot tokens |
 
 ### 4.2 Account (`/v1/me`) — all require `Authorization: Bearer`
@@ -173,7 +181,7 @@ Branded HTML templates live in `src/emails/`, sent via `src/mail/outbox.worker.t
 |---|---|
 | Verify email | Signup, or resend-code |
 | Welcome | First successful email verification, or first social sign-in |
-| New login alert | Every login (password, Google, or GitHub) — includes device, approximate location (IP geolocation), and timestamp |
+| New login alert | Every login (password, Google, or GitHub) — includes device and timestamp; no third-party IP geolocation lookup is used |
 | Reset password | Forgot-password |
 | Password changed | Password changed or reset |
 | Account deleted | Account deletion |
@@ -198,6 +206,9 @@ The app is built to run as a Vercel serverless function.
 ## 7. Notes
 
 - CORS is intentionally left disabled — the mobile app doesn't need it.
-- Rate limiting is applied per-route (see `src/middleware/rateLimit.middleware.ts`). It's in-memory, which is fine on a single long-running instance; on Vercel each function instance has its own counters, so it's a soft limit there, not a hard one. The account-lockout behavior (`login_attempts`-based) is the real backstop against brute-forcing.
+- Rate limiting is applied per-route and returns JSON. The per-IP limiter is in-memory and remains soft on Vercel; login failures are additionally limited per email using PostgreSQL `login_attempts`.
+- Email sending uses unpooled SMTP connections with timeouts and a PostgreSQL-backed daily cap. Non-essential welcome/security notices are logged and ignored if delivery fails; verification and password-reset emails remain required.
+- Clients should handle `503 EMAIL_TEMPORARILY_UNAVAILABLE` for required email delivery and the JSON `429 RATE_LIMITED` response for request throttling.
+- GitHub OAuth calls have response checks and timeouts. Configure `OAUTH_STATE_SECRET` separately in production for independent secret rotation.
 - Docker is **not** used for this project; run Node and Postgres directly.
 - Argon2 hashing uses `@node-rs/argon2` (prebuilt native binaries) instead of the `argon2` package, since Vercel's serverless runtime can fail to load argon2's compiled-on-install binary.

@@ -1,7 +1,7 @@
 import { prisma } from "../utils/prisma";
 import { Errors, ApiError } from "../utils/errors";
 import { hashPassword, verifyPassword } from "./password.service";
-import { sendPasswordChangedNotice, sendAccountDeletedNotice } from "../mail/outbox.worker";
+import { sendPasswordChangedNotice, sendAccountDeletedNotice, sendSafely } from "../mail/outbox.worker";
 
 function toPublicUser(user: { id: string; name: string; email: string; emailVerified: boolean; plan: string; createdAt: Date }, identities: string[]) {
   return {
@@ -55,7 +55,7 @@ export async function changePassword(userId: string, currentSessionId: string, c
     }),
   ]);
 
-  await sendPasswordChangedNotice(user.email);
+  await sendSafely(() => sendPasswordChangedNotice(user.email));
 }
 
 export async function listIdentities(userId: string) {
@@ -117,5 +117,5 @@ export async function deleteAccount(userId: string, currentSessionId: string, co
   }
 
   await prisma.user.delete({ where: { id: userId } });
-  await sendAccountDeletedNotice(user.email);
+  await sendSafely(() => sendAccountDeletedNotice(user.email));
 }

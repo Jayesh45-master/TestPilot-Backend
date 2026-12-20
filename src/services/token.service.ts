@@ -10,11 +10,11 @@ export interface AccessTokenPayload {
 }
 
 export function signAccessToken(payload: AccessTokenPayload): string {
-  return jwt.sign(payload, env.JWT_ACCESS_SECRET, { expiresIn: env.ACCESS_TOKEN_TTL_SEC });
+  return jwt.sign(payload, env.JWT_ACCESS_SECRET, { algorithm: "HS256", expiresIn: env.ACCESS_TOKEN_TTL_SEC });
 }
 
 export function verifyAccessToken(token: string): AccessTokenPayload {
-  return jwt.verify(token, env.JWT_ACCESS_SECRET) as AccessTokenPayload;
+  return jwt.verify(token, env.JWT_ACCESS_SECRET, { algorithms: ["HS256"] }) as AccessTokenPayload;
 }
 
 export async function createSessionWithTokens(userId: string, deviceName: string | undefined, keepLoggedIn: boolean) {
@@ -64,17 +64,28 @@ export async function rotateRefreshToken(presentedToken: string) {
     ? env.REFRESH_TTL_DAYS_KEEP * 24 * 60 * 60 * 1000
     : env.REFRESH_TTL_HOURS_SESSION * 60 * 60 * 1000;
 
-  await prisma.$transaction([
-    prisma.refreshToken.update({ where: { id: existing.id }, data: { usedAt: new Date() } }),
-    prisma.refreshToken.create({
+  const claimed = await prisma.$transaction(async (tx) => {
+    const claim = await tx.refreshToken.updateMany({
+      where: { id: existing.id, usedAt: null },
+      data: { usedAt: new Date() },
+    });
+    if (claim.count === 0) return false;
+
+    await tx.refreshToken.create({
       data: {
         sessionId: existing.sessionId,
         tokenHash: sha256Hex(newRefreshToken),
         expiresAt: new Date(Date.now() + ttlMs),
       },
-    }),
-    prisma.session.update({ where: { id: existing.sessionId }, data: { lastSeenAt: new Date() } }),
-  ]);
+    });
+    await tx.session.update({ where: { id: existing.sessionId }, data: { lastSeenAt: new Date() } });
+    return true;
+  });
+
+  if (!claimed) {
+    await prisma.session.update({ where: { id: existing.sessionId }, data: { revokedAt: new Date() } });
+    throw Errors.sessionRevoked();
+  }
 
   const accessToken = signAccessToken({ sub: existing.session.userId, sid: existing.sessionId });
 

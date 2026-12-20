@@ -8,18 +8,41 @@ import {
   sendPasswordChangedNotice,
   sendWelcomeEmail,
   sendNewLoginAlert,
+  sendSafely,
 } from "../mail/outbox.worker";
 import { Errors, ApiError } from "../utils/errors";
 import { env } from "../config/env";
 import { verifyGoogleIdToken } from "../providers/google";
 import { githubAuthorizeUrl, signGithubState, verifyGithubState, exchangeGithubCode as exchangeGithubCodeWithGitHub } from "../providers/github";
-import { lookupLocation } from "../utils/geoip";
 
 const CODE_TTL_MS = 10 * 60 * 1000;
 const RESEND_COOLDOWN_SEC = 60;
 const MAX_CODE_ATTEMPTS = 5;
+const LOGIN_FAILURE_WINDOW_MS = 15 * 60 * 1000;
+const MAX_LOGIN_FAILURES = 10;
 const RESET_TOKEN_TTL_MS = 30 * 60 * 1000;
 const HANDOFF_TTL_MS = 60 * 1000;
+
+async function reserveLoginAttempt(email: string, ip: string | undefined) {
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${email}, 0))`;
+    const failures = await tx.loginAttempt.count({
+      where: {
+        email,
+        kind: "login",
+        success: false,
+        createdAt: { gte: new Date(Date.now() - LOGIN_FAILURE_WINDOW_MS) },
+      },
+    });
+    if (failures >= MAX_LOGIN_FAILURES) {
+      throw Errors.tooManyAttempts(LOGIN_FAILURE_WINDOW_MS / 1000);
+    }
+
+    return tx.loginAttempt.create({
+      data: { email, ip, kind: "login", success: false },
+    });
+  });
+}
 
 function toPublicUser(user: { id: string; name: string; email: string; emailVerified: boolean; plan: string; createdAt: Date }) {
   return {
@@ -52,20 +75,13 @@ async function issueAndSendCode(userId: string, email: string) {
   await sendVerifyEmailCode(email, code);
 }
 
-async function notifyNewLogin(email: string, deviceName: string | undefined, ip: string | undefined) {
-  // Awaited (not fire-and-forget): on Vercel the function can freeze right after
-  // the response is sent, so background work after return may never run.
-  try {
-    const location = await lookupLocation(ip ?? "");
-    await sendNewLoginAlert(email, {
+async function notifyNewLogin(email: string, deviceName: string | undefined) {
+  await sendSafely(() =>
+    sendNewLoginAlert(email, {
       deviceName: deviceName ?? "Unknown device",
-      location,
-      ip: ip ?? "Unknown",
       when: new Date(),
-    });
-  } catch {
-    // never fail the login because the alert email failed
-  }
+    }),
+  );
 }
 
 export async function signup(input: { name: string; email: string; password: string }) {
@@ -127,10 +143,15 @@ export async function verifyEmail(input: { email: string; code: string; deviceNa
   const matches = timingSafeEqualHex(submittedHmac, activeCode.codeHmac);
 
   if (!matches) {
+    const attempts = activeCode.attempts + 1;
     await prisma.emailCode.update({
       where: { id: activeCode.id },
       data: { attempts: { increment: 1 } },
     });
+    if (attempts >= MAX_CODE_ATTEMPTS) {
+      await issueAndSendCode(user.id, user.email);
+      throw Errors.codeExpired();
+    }
     throw Errors.codeInvalid();
   }
 
@@ -142,8 +163,8 @@ export async function verifyEmail(input: { email: string; code: string; deviceNa
   const tokens = await createSessionWithTokens(user.id, input.deviceName, false);
   const updatedUser = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
 
-  await sendWelcomeEmail(updatedUser.email, updatedUser.name);
-  await notifyNewLogin(updatedUser.email, input.deviceName, input.ip);
+  await sendSafely(() => sendWelcomeEmail(updatedUser.email, updatedUser.name));
+  await notifyNewLogin(updatedUser.email, input.deviceName);
 
   return { ...tokens, user: toPublicUser(updatedUser) };
 }
@@ -165,10 +186,16 @@ export async function login(input: { email: string; password: string; keepLogged
     throw Errors.invalidCredentials();
   }
 
+  const loginAttempt = await reserveLoginAttempt(input.email, input.ip);
   const valid = await verifyPassword(user.passwordHash, input.password);
   if (!valid) {
     throw Errors.invalidCredentials();
   }
+
+  await prisma.loginAttempt.update({
+    where: { id: loginAttempt.id },
+    data: { success: true },
+  });
 
   if (!user.emailVerified) {
     await issueAndSendCode(user.id, user.email);
@@ -176,7 +203,7 @@ export async function login(input: { email: string; password: string; keepLogged
   }
 
   const tokens = await createSessionWithTokens(user.id, input.deviceName, input.keepLoggedIn);
-  await notifyNewLogin(user.email, input.deviceName, input.ip);
+  await notifyNewLogin(user.email, input.deviceName);
   return { ...tokens, user: toPublicUser(user) };
 }
 
@@ -225,7 +252,7 @@ export async function resetPassword(input: { token: string; newPassword: string 
   ]);
 
   const user = await prisma.user.findUniqueOrThrow({ where: { id: reset.userId } });
-  await sendPasswordChangedNotice(user.email);
+  await sendSafely(() => sendPasswordChangedNotice(user.email));
 }
 
 export async function logout(input: { refreshToken: string }) {
@@ -255,7 +282,7 @@ async function identitiesForUser(userId: string, user: { passwordHash: string | 
   return list;
 }
 
-export async function signInWithGoogle(input: { idToken: string; deviceName?: string; ip?: string }) {
+export async function signInWithGoogle(input: { idToken: string; deviceName?: string }) {
   const profile = await verifyGoogleIdToken(input.idToken);
 
   let identity = await prisma.authIdentity.findUnique({
@@ -294,9 +321,9 @@ export async function signInWithGoogle(input: { idToken: string; deviceName?: st
   const identities = await identitiesForUser(userId, user);
 
   if (isNewUser) {
-    await sendWelcomeEmail(user.email, user.name);
+    await sendSafely(() => sendWelcomeEmail(user.email, user.name));
   }
-  await notifyNewLogin(user.email, input.deviceName, input.ip);
+  await notifyNewLogin(user.email, input.deviceName);
 
   return { ...tokens, user: { ...toPublicUser(user), identities } };
 }
@@ -351,7 +378,7 @@ export async function githubCallback(code: string, signedState: string): Promise
   return `${env.APP_SCHEME}://auth/github?code=${handoffCode}`;
 }
 
-export async function githubExchange(input: { code: string; state: string; deviceName?: string; ip?: string }) {
+export async function githubExchange(input: { code: string; state: string; deviceName?: string }) {
   const codeHash = sha256Hex(input.code);
   const handoff = await prisma.oauthHandoff.findUnique({ where: { codeHash } });
 
@@ -374,9 +401,9 @@ export async function githubExchange(input: { code: string; state: string; devic
   // was almost certainly created by this very sign-in a moment ago.
   const isNewUser = Date.now() - user.createdAt.getTime() < 2 * 60 * 1000;
   if (isNewUser) {
-    await sendWelcomeEmail(user.email, user.name);
+    await sendSafely(() => sendWelcomeEmail(user.email, user.name));
   }
-  await notifyNewLogin(user.email, input.deviceName, input.ip);
+  await notifyNewLogin(user.email, input.deviceName);
 
   return { ...tokens, user: { ...toPublicUser(user), identities } };
 }

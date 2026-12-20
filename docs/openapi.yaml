@@ -1,0 +1,363 @@
+openapi: 3.1.0
+info:
+  title: TestPilot Backend API
+  version: 1.0.0
+  description: Account, session, settings, and public metadata API. On-device testing does not depend on this service.
+servers:
+  - url: https://test-pilot-backend.vercel.app/v1
+    description: Production
+  - url: http://localhost:4000/v1
+    description: Local development
+paths:
+  /health:
+    get:
+      summary: Check API health
+      responses:
+        "200":
+          description: API is available
+  /model/manifest:
+    get:
+      summary: Get the convenience copy of the model manifest
+      responses:
+        "200":
+          description: Public model metadata
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [models]
+                properties:
+                  models:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, url, sizeBytes, sha256]
+                      properties:
+                        id:
+                          type: string
+                          const: decision-llm
+                        url:
+                          type: string
+                          format: uri
+                        sizeBytes:
+                          type: integer
+                          const: 2481831936
+                        sha256:
+                          type: string
+                          pattern: "^[a-f0-9]{64}$"
+  /auth/signup:
+    post:
+      summary: Create an account or restart verification for an unverified account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, email, password, acceptedTerms]
+              properties:
+                name:
+                  type: string
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+                  minLength: 8
+                acceptedTerms:
+                  type: boolean
+                  const: true
+      responses:
+        "201":
+          description: Verification code sent
+        "409":
+          description: Email belongs to a verified account
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/EmailUnavailable"
+  /auth/verify-email:
+    post:
+      summary: Verify an email code and start a session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, code]
+              properties:
+                email:
+                  type: string
+                  format: email
+                code:
+                  type: string
+                  minLength: 6
+                  maxLength: 6
+      responses:
+        "200":
+          description: Email verified; tokens returned
+        "400":
+          description: Verification code is invalid
+        "410":
+          description: Verification code expired; a replacement was sent
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/EmailUnavailable"
+  /auth/resend-code:
+    post:
+      summary: Resend an email verification code
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email:
+                  type: string
+                  format: email
+      responses:
+        "202":
+          description: Request accepted
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/EmailUnavailable"
+  /auth/login:
+    post:
+      summary: Sign in with email and password
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+                keepLoggedIn:
+                  type: boolean
+                  default: false
+                deviceName:
+                  type: string
+      responses:
+        "200":
+          description: Login successful; tokens returned
+        "401":
+          description: Credentials are invalid
+        "403":
+          description: Email verification is required
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "429":
+          description: Per-IP rate limit or per-email login lockout
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          $ref: "#/components/responses/EmailUnavailable"
+  /auth/forgot-password:
+    post:
+      summary: Request a password reset email
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email:
+                  type: string
+                  format: email
+      responses:
+        "202":
+          description: Request accepted whether or not the account exists
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/EmailUnavailable"
+  /auth/reset-password:
+    post:
+      summary: Set a new password with a reset token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, newPassword]
+              properties:
+                token:
+                  type: string
+                newPassword:
+                  type: string
+                  minLength: 8
+      responses:
+        "204":
+          description: Password changed
+        "400":
+          description: Reset token is invalid
+        "410":
+          description: Reset token expired
+        "422":
+          $ref: "#/components/responses/ValidationError"
+  /auth/github/start:
+    get:
+      summary: Begin GitHub OAuth sign-in
+      parameters:
+        - in: query
+          name: state
+          required: true
+          schema:
+            type: string
+      responses:
+        "302":
+          description: Redirect to GitHub authorization
+        "503":
+          description: GitHub OAuth credentials are not configured
+  /auth/github/callback:
+    get:
+      summary: GitHub OAuth callback
+      parameters:
+        - in: query
+          name: code
+          required: true
+          schema:
+            type: string
+        - in: query
+          name: state
+          required: true
+          schema:
+            type: string
+      responses:
+        "302":
+          description: Redirect to the app with a one-time handoff code or failure flag
+  /auth/github/exchange:
+    post:
+      summary: Exchange a GitHub handoff code for TestPilot tokens
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, state]
+              properties:
+                code:
+                  type: string
+                state:
+                  type: string
+                deviceName:
+                  type: string
+      responses:
+        "200":
+          description: Login successful; tokens returned
+        "401":
+          description: Handoff code or state is invalid
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /me:
+    get:
+      summary: Get the current account
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Account details
+        "401":
+          description: Missing, expired, or revoked session
+    patch:
+      summary: Update the display name
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Updated account
+        "401":
+          description: Missing, expired, or revoked session
+  /me/settings:
+    get:
+      summary: Get synced settings
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Versioned settings document
+        "401":
+          description: Missing, expired, or revoked session
+    put:
+      summary: Update synced settings using optimistic concurrency
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Settings updated
+        "409":
+          description: Settings version conflict
+        "401":
+          description: Missing, expired, or revoked session
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+            retryAfterSec:
+              type: integer
+    ValidationError:
+      type: object
+      description: Invalid request fields
+  responses:
+    ValidationError:
+      description: Invalid request fields
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    RateLimited:
+      description: Rate limit exceeded; retry after the supplied interval
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    EmailUnavailable:
+      description: Daily email sending cap reached
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"

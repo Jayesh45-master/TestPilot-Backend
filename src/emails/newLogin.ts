@@ -2,12 +2,10 @@ import { renderLayout, COLORS } from "./layout";
 
 export interface LoginAlertInfo {
   deviceName: string;
-  location: string;
-  ip: string;
   when: Date;
 }
 
-export function newLoginTemplate({ deviceName, location, ip, when }: LoginAlertInfo) {
+export function newLoginTemplate({ deviceName, when }: LoginAlertInfo) {
   const whenStr = when.toUTCString();
 
   const bodyHtml = `
@@ -17,8 +15,6 @@ export function newLoginTemplate({ deviceName, location, ip, when }: LoginAlertI
       <tr>
         <td style="padding:16px 20px;color:${COLORS.textSecondary};font-size:14px;">
           <p style="margin:0 0 8px;"><strong style="color:${COLORS.textPrimary};">Device:</strong> ${deviceName}</p>
-          <p style="margin:0 0 8px;"><strong style="color:${COLORS.textPrimary};">Location:</strong> ${location}</p>
-          <p style="margin:0 0 8px;"><strong style="color:${COLORS.textPrimary};">IP address:</strong> ${ip}</p>
           <p style="margin:0;"><strong style="color:${COLORS.textPrimary};">Time:</strong> ${whenStr}</p>
         </td>
       </tr>
@@ -28,7 +24,7 @@ export function newLoginTemplate({ deviceName, location, ip, when }: LoginAlertI
 
   return {
     subject: "New login to your TestPilot account",
-    text: `Your TestPilot account was just signed in to.\n\nDevice: ${deviceName}\nLocation: ${location}\nIP address: ${ip}\nTime: ${whenStr}\n\nWasn't you? Reset your password immediately and sign out of all devices.`,
+    text: `Your TestPilot account was just signed in to.\n\nDevice: ${deviceName}\nTime: ${whenStr}\n\nWasn't you? Reset your password immediately and sign out of all devices.`,
     html: renderLayout({ preheader: "New login to your TestPilot account", bodyHtml }),
   };
 }
