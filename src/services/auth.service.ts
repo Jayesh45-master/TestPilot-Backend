@@ -71,7 +71,21 @@ async function notifyNewLogin(email: string, deviceName: string | undefined, ip:
 export async function signup(input: { name: string; email: string; password: string }) {
   const existing = await prisma.user.findUnique({ where: { email: input.email } });
   if (existing) {
-    throw Errors.emailTaken();
+    if (existing.emailVerified) {
+      throw Errors.emailTaken();
+    }
+
+    const passwordHash = await hashPassword(input.password);
+    const user = await prisma.user.update({
+      where: { id: existing.id },
+      data: {
+        name: input.name,
+        passwordHash,
+      },
+    });
+
+    await issueAndSendCode(user.id, user.email);
+    return { email: user.email, resendAvailableInSec: RESEND_COOLDOWN_SEC };
   }
 
   const passwordHash = await hashPassword(input.password);

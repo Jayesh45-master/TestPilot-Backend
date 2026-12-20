@@ -3,30 +3,44 @@ import path from "node:path";
 import fs from "node:fs";
 import { env } from "../config/env";
 
-const STATIC_DIR = path.join(__dirname, "..", "..", "static");
+const STATIC_DIR_CANDIDATES = [
+  path.resolve(__dirname, "..", "static"),
+  path.resolve(__dirname, "..", "..", "static"),
+];
+
+function readStaticJson(fileName: string): string {
+  return readStaticFile(fileName);
+}
+
+function readStaticFile(...relativeParts: string[]): string {
+  for (const staticDir of STATIC_DIR_CANDIDATES) {
+    const file = path.join(staticDir, ...relativeParts);
+    if (fs.existsSync(file)) {
+      return fs.readFileSync(file, "utf8");
+    }
+  }
+  throw new Error(`Static file not found: ${relativeParts.join("/")}`);
+}
 
 export function healthHandler(_req: Request, res: Response) {
   res.json({ status: "ok", time: new Date().toISOString() });
 }
 
 export function modelManifestHandler(_req: Request, res: Response) {
-  const file = path.join(STATIC_DIR, "model-manifest.json");
-  res.type("application/json").send(fs.readFileSync(file, "utf8"));
+  res.set("Cache-Control", "public, max-age=300");
+  res.type("application/json").send(readStaticJson("model-manifest.json"));
 }
 
 export function appLatestHandler(_req: Request, res: Response) {
-  const file = path.join(STATIC_DIR, "app-latest.json");
-  res.type("application/json").send(fs.readFileSync(file, "utf8"));
+  res.type("application/json").send(readStaticJson("app-latest.json"));
 }
 
 export function termsHandler(_req: Request, res: Response) {
-  const file = path.join(STATIC_DIR, "legal", "terms.html");
-  res.type("html").send(fs.readFileSync(file, "utf8"));
+  res.type("html").send(readStaticFile("legal", "terms.html"));
 }
 
 export function privacyHandler(_req: Request, res: Response) {
-  const file = path.join(STATIC_DIR, "legal", "privacy.html");
-  res.type("html").send(fs.readFileSync(file, "utf8"));
+  res.type("html").send(readStaticFile("legal", "privacy.html"));
 }
 
 export function resetRedirectHandler(req: Request, res: Response) {
