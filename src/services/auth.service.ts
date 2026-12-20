@@ -25,7 +25,7 @@ const HANDOFF_TTL_MS = 60 * 1000;
 
 async function reserveLoginAttempt(email: string, ip: string | undefined) {
   return prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${email}, 0))`;
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${email}, 0))`;
     const failures = await tx.loginAttempt.count({
       where: {
         email,

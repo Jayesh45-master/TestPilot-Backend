@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => {
     update: vi.fn(),
   };
   const transaction = {
-    $queryRaw: vi.fn(),
+    $executeRaw: vi.fn(),
     loginAttempt,
   };
   const prisma = {
@@ -100,7 +100,7 @@ beforeEach(() => {
       ? Promise.all(arg)
       : (arg as (tx: typeof mocks.transaction) => Promise<unknown>)(mocks.transaction),
   );
-  mocks.transaction.$queryRaw.mockResolvedValue([]);
+  mocks.transaction.$executeRaw.mockResolvedValue(1);
   mocks.prisma.emailCode.findFirst.mockResolvedValue({
     id: "code-1",
     codeHmac: "hmac:123456",
@@ -285,5 +285,6 @@ describe("authentication service resilience", () => {
     expect(mocks.prisma.loginAttempt.create).toHaveBeenCalledWith({
       data: { email: "person@example.com", ip: "192.0.2.1", kind: "login", success: false },
     });
+    expect(mocks.transaction.$executeRaw).toHaveBeenCalledOnce();
   });
 });

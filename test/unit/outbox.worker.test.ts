@@ -6,7 +6,7 @@ const mocks = vi.hoisted(() => ({
     $transaction: vi.fn(),
   },
   tx: {
-    $queryRaw: vi.fn(),
+    $executeRaw: vi.fn(),
     loginAttempt: {
       count: vi.fn(),
       create: vi.fn(),
@@ -46,7 +46,7 @@ beforeEach(() => {
   mocks.prisma.$transaction.mockImplementation(async (callback: (tx: typeof mocks.tx) => Promise<unknown>) =>
     callback(mocks.tx),
   );
-  mocks.tx.$queryRaw.mockResolvedValue([]);
+  mocks.tx.$executeRaw.mockResolvedValue(1);
   mocks.tx.loginAttempt.count.mockResolvedValue(0);
   mocks.tx.loginAttempt.create.mockResolvedValue({ id: 1n });
   mocks.prisma.loginAttempt.update.mockResolvedValue({});
@@ -57,7 +57,7 @@ describe("email outbox", () => {
   it("reserves a daily email slot and records successful delivery", async () => {
     await sendVerifyEmailCode("person@example.com", "123456");
 
-    expect(mocks.tx.$queryRaw).toHaveBeenCalledOnce();
+    expect(mocks.tx.$executeRaw).toHaveBeenCalledOnce();
     expect(mocks.tx.loginAttempt.create).toHaveBeenCalledWith({
       data: { email: "person@example.com", kind: "email_sent", success: false },
     });

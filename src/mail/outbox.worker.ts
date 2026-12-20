@@ -13,7 +13,7 @@ import { ApiError } from "../utils/errors";
 
 async function send(to: string, template: { subject: string; text: string; html: string }): Promise<void> {
   const reservation = await prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT pg_advisory_xact_lock(1414288467)`;
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(1414288467)`;
     const sentInWindow = await tx.loginAttempt.count({
       where: {
         kind: "email_sent",
